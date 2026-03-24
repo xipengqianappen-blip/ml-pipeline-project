@@ -1,0 +1,13 @@
+{
+  "model_name": "gradient_boosting",
+  "n_samples": 95,
+  "features": [
+    "pclass",
+    "sex",
+    "age",
+    "sibsp",
+    "parch",
+    "fare",
+    "embarked"
+  ]
+}
