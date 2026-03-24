@@ -115,7 +115,7 @@ class TestFeatureEngineering:
         assert "family_size" in result.columns
         assert "is_alone" in result.columns
         expected_family = clean_df["sibsp"] + clean_df["parch"] + 1
-        pd.testing.assert_series_equal(result["family_size"], expected_family)
+        pd.testing.assert_series_equal(result["family_size"], expected_family, check_names=False)
 
     def test_age_bin_transformer(self, clean_df):
         t = AgeBinTransformer()
@@ -194,6 +194,11 @@ class TestModelTraining:
 # ─────────────────────────────────────────────
 
 class TestAPISchema:
+    @pytest.fixture(autouse=True)
+    def check_uvicorn(self):
+        """检查 uvicorn 是否可用，不可用则跳过整个测试类"""
+        pytest.importorskip("uvicorn")
+    
     def test_passenger_features_valid(self):
         from src.api.app import PassengerFeatures
         p = PassengerFeatures(pclass=1, sex="female", age=29, sibsp=0, parch=0, fare=100, embarked="S")

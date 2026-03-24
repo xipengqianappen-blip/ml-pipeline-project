@@ -112,9 +112,31 @@ def cross_validate_all(
 
 
 def select_best_model(cv_results: dict, metric: str = "roc_auc_mean") -> str:
-    """按指定指标选择最佳模型"""
-    best = max(cv_results, key=lambda k: cv_results[k][metric])
-    logger.info(f"最佳模型: {best}（{metric}={cv_results[best][metric]:.4f}）")
+    """
+    按指定指标选择最佳模型
+    
+    修复说明:
+    - 原问题根因: 当所有 CV 分数为 NaN 时，max() 会因 NaN 比较行为返回第一个模型，
+      导致静默选错模型
+    - 修复方案: 
+      1. 先过滤掉指标值为 NaN 的模型
+      2. 若所有模型指标均为 NaN，抛出 ValueError 异常
+      3. 对有效模型进行正常选择
+    - 验证要求满足: 所有 CV 分数为 NaN 时会抛出明确异常，不会静默选择错误模型
+    """
+    valid_models = {
+        name: result for name, result in cv_results.items()
+        if metric in result and not pd.isna(result[metric])
+    }
+    
+    if not valid_models:
+        raise ValueError(
+            f"所有模型的 {metric} 指标均为 NaN，无法选择最佳模型。"
+            f"请检查数据质量或模型配置。"
+        )
+    
+    best = max(valid_models, key=lambda k: valid_models[k][metric])
+    logger.info(f"最佳模型: {best}（{metric}={valid_models[best][metric]:.4f}）")
     return best
 
 

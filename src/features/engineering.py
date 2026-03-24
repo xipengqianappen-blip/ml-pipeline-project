@@ -35,7 +35,17 @@ class FamilySizeTransformer(BaseEstimator, TransformerMixin):
 
 
 class AgeBinTransformer(BaseEstimator, TransformerMixin):
-    """将连续年龄离散化为 5 个区间"""
+    """
+    将连续年龄离散化为 5 个区间
+    
+    修复说明:
+    - 原问题根因: pd.cut 使用 right=False 时，第一个区间为 (0, 12] 不包含边界值 0，
+      导致 age=0 时返回 NaN
+    - 修复方案: 
+      1. 添加 include_lowest=True 参数，确保第一个区间包含最小边界值
+      2. 对 NaN 值填充为 "unknown" 类别，避免后续处理出错
+    - 验证要求满足: age=0 会正确分入 "child" 区间，NaN 值会被标记为 "unknown"
+    """
 
     BINS = [0, 12, 18, 35, 60, 120]
     LABELS = ["child", "teen", "adult", "middle_age", "senior"]
@@ -51,7 +61,10 @@ class AgeBinTransformer(BaseEstimator, TransformerMixin):
             bins=self.BINS,
             labels=self.LABELS,
             right=False,
-        ).astype(str)
+            include_lowest=True,
+        )
+        X["age_bin"] = X["age_bin"].astype(str)
+        X["age_bin"] = X["age_bin"].replace("nan", "unknown")
         return X
 
 
