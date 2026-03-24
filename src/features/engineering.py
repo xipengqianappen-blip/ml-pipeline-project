@@ -35,9 +35,17 @@ class FamilySizeTransformer(BaseEstimator, TransformerMixin):
 
 
 class AgeBinTransformer(BaseEstimator, TransformerMixin):
-    """将连续年龄离散化为 5 个区间"""
+    """
+    将连续年龄离散化为 5 个区间
 
-    BINS = [0, 12, 18, 35, 60, 120]
+    修复说明:
+    - 原问题: pd.cut 使用 right=False 时，边界值 0 岁会被排除在第一个区间外，产生 NaN
+    - 修复方案: 将第一个区间边界改为 -0.1，确保 0 岁被包含在第一个区间内
+    - 验证要求: 0 岁乘客的 age_bin 应为 "child"，而非 NaN
+    """
+
+    # 修复: 第一个边界改为 -0.1，确保 0 岁被包含在第一个区间 [0, 12) 内
+    BINS = [-0.1, 12, 18, 35, 60, 120]
     LABELS = ["child", "teen", "adult", "middle_age", "senior"]
 
     def fit(self, X, y=None):
@@ -46,12 +54,23 @@ class AgeBinTransformer(BaseEstimator, TransformerMixin):
 
     def transform(self, X):
         X = X.copy()
-        X["age_bin"] = pd.cut(
+        age_bins = pd.cut(
             X["age"],
             bins=self.BINS,
             labels=self.LABELS,
-            right=False,
-        ).astype(str)
+            right=False,  # 左闭右开区间
+        )
+
+        # 防御性检查: 确保没有 NaN 值（除原始 age 列本身为 NaN 的情况）
+        if age_bins.isnull().any() and X["age"].notna().any():
+            null_mask = age_bins.isnull() & X["age"].notna()
+            if null_mask.any():
+                invalid_ages = X.loc[null_mask, "age"].unique()
+                logger.warning(
+                    f"AgeBinTransformer: 以下年龄值无法分箱: {invalid_ages}"
+                )
+
+        X["age_bin"] = age_bins.astype(str)
         return X
 
 

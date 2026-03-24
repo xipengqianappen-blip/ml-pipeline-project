@@ -8,6 +8,7 @@ Model Deployment Module
 
 import json
 import logging
+import os
 import pickle
 from pathlib import Path
 from typing import List, Optional
@@ -19,6 +20,42 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger(__name__)
+
+# ─────────────────────────────────────────────
+#  模型路径配置（修复硬编码问题）
+# ─────────────────────────────────────────────
+
+# 修复说明:
+# - 原问题: 模型路径硬编码为相对路径 "models"，在不同工作目录下运行会失败
+# - 修复方案:
+#   1. 优先从环境变量 MODEL_DIR 读取模型目录
+#   2. 其次使用项目根目录下的 models 目录（基于当前文件位置计算绝对路径）
+#   3. 提供 get_model_dir() 函数统一获取模型路径
+# - 验证要求:
+#   1. 可以通过环境变量 MODEL_DIR 指定模型路径
+#   2. 默认情况下使用项目根目录的绝对路径，不受工作目录影响
+#   3. 路径不存在时给出清晰的错误提示
+
+def get_project_root() -> Path:
+    """获取项目根目录（基于当前文件位置）"""
+    # 当前文件路径: src/api/app.py
+    # 项目根目录: src/api/app.py 的 上两级目录
+    return Path(__file__).resolve().parent.parent.parent
+
+
+def get_model_dir() -> Path:
+    """
+    获取模型目录路径
+
+    优先级:
+    1. 环境变量 MODEL_DIR（如果设置）
+    2. 项目根目录下的 models 文件夹
+    """
+    env_model_dir = os.environ.get("MODEL_DIR")
+    if env_model_dir:
+        return Path(env_model_dir).resolve()
+    return get_project_root() / "models"
+
 
 # ─────────────────────────────────────────────
 #  FastAPI 应用初始化
@@ -37,18 +74,38 @@ _pipeline = None
 _model_meta = {}
 
 
-def load_model(model_dir: str = "models"):
-    """懒加载模型（首次请求时加载）"""
+def load_model(model_dir: Optional[str] = None):
+    """
+    懒加载模型（首次请求时加载）
+
+    修复说明:
+    - 原问题: model_dir 参数默认值为 "models" 相对路径，易受工作目录影响
+    - 修复方案:
+      1. 默认参数改为 None，在函数内部调用 get_model_dir() 获取正确路径
+      2. 支持通过参数传入自定义路径（向后兼容）
+      3. 增加路径验证和清晰的错误信息
+    """
     global _pipeline, _model_meta
     if _pipeline is not None:
         return _pipeline
 
+    # 修复: 使用 get_model_dir() 获取正确的模型目录
+    if model_dir is None:
+        model_dir = get_model_dir()
+    else:
+        model_dir = Path(model_dir).resolve()
+
     model_path = Path(model_dir) / "model.pkl"
-    meta_path  = Path(model_dir) / "model_meta.json"
+    meta_path = Path(model_dir) / "model_meta.json"
 
     if not model_path.exists():
+        # 修复: 提供更详细的错误信息，包括查找的路径
         raise FileNotFoundError(
-            f"模型文件不存在: {model_path}。请先运行 python main.py 训练模型。"
+            f"模型文件不存在: {model_path}\n"
+            f"查找的模型目录: {model_dir}\n"
+            f"项目根目录: {get_project_root()}\n"
+            f"当前工作目录: {Path.cwd()}\n"
+            f"请确保模型已训练，或设置环境变量 MODEL_DIR 指定正确的模型路径。"
         )
 
     with open(model_path, "rb") as f:
@@ -58,7 +115,7 @@ def load_model(model_dir: str = "models"):
         with open(meta_path) as f:
             _model_meta = json.load(f)
 
-    logger.info(f"模型加载成功: {_model_meta.get('model_name', 'unknown')}")
+    logger.info(f"模型加载成功: {_model_meta.get('model_name', 'unknown')} (路径: {model_path})")
     return _pipeline
 
 
