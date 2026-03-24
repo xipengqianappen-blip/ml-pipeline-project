@@ -18,6 +18,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
+from src.utils import DEFAULT_MODEL_DIR, get_default_model_dir
+
 logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────
@@ -37,14 +39,24 @@ _pipeline = None
 _model_meta = {}
 
 
-def load_model(model_dir: str = "models"):
-    """懒加载模型（首次请求时加载）"""
+def load_model(model_dir: str = None):
+    """
+    懒加载模型（首次请求时加载）
+    
+    Args:
+        model_dir: 模型目录路径，默认使用 DEFAULT_MODEL_DIR
+    """
     global _pipeline, _model_meta
     if _pipeline is not None:
         return _pipeline
+    
+    if model_dir is None:
+        model_dir = DEFAULT_MODEL_DIR
+    else:
+        model_dir = Path(model_dir)
 
-    model_path = Path(model_dir) / "model.pkl"
-    meta_path  = Path(model_dir) / "model_meta.json"
+    model_path = model_dir / "model.pkl"
+    meta_path  = model_dir / "model_meta.json"
 
     if not model_path.exists():
         raise FileNotFoundError(

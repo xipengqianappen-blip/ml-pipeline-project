@@ -26,7 +26,7 @@ from sklearn.metrics import (
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 
-from src.features.engineering import TARGET
+from src.features.engineering import TARGET, get_feature_names
 
 logger = logging.getLogger(__name__)
 
@@ -126,12 +126,15 @@ def evaluate_model(
         feature_eng_step = pipeline.named_steps["feature_engineering"]
         X_transformed = feature_eng_step.transform(X_test)
         classifier = pipeline.named_steps["classifier"]
+        
+        feature_names = get_feature_names(feature_eng_step, X_test)
 
         perm = permutation_importance(
             classifier, X_transformed, y_test,
             n_repeats=10, random_state=42, scoring="roc_auc"
         )
         importance_df = pd.DataFrame({
+            "feature_name": feature_names,
             "importance_mean": perm.importances_mean,
             "importance_std":  perm.importances_std,
         }).sort_values("importance_mean", ascending=False).head(10)
@@ -145,7 +148,7 @@ def evaluate_model(
             color=colors, alpha=0.8
         )
         ax2.set_yticks(range(len(importance_df)))
-        ax2.set_yticklabels([f"Feature {i}" for i in importance_df.index])
+        ax2.set_yticklabels(importance_df["feature_name"].tolist())
         ax2.set_xlabel("Permutation Importance (ROC-AUC)")
         ax2.set_title("Top 10 Feature Importances")
         ax2.axvline(0, color="black", linewidth=0.8)
