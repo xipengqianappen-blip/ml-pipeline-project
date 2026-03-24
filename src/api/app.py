@@ -36,19 +36,39 @@ app = FastAPI(
 _pipeline = None
 _model_meta = {}
 
+# 模型路径配置（支持环境变量覆盖，使用绝对路径避免工作目录问题）
+"""
+修复说明（问题5）：
+- 原问题根因：模型路径硬编码为相对路径 "models"，当服务在不同工作目录启动时
+ （如从项目根目录以外的地方运行）会找不到模型文件
+- 修复方案：1) 使用基于 src/api/app.py 所在位置的绝对路径定位项目根目录，
+           2) 支持 MODEL_DIR 环境变量灵活配置，
+           3) 默认路径为项目根目录下的 "models"
+- 验证要求：无论从哪个目录启动 uvicorn，都能正确找到模型文件
+"""
+import os
 
-def load_model(model_dir: str = "models"):
+# 项目根目录 = src/api/app.py 的上三级目录
+APP_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = APP_DIR.parent.parent
+DEFAULT_MODEL_DIR = PROJECT_ROOT / "models"
+MODEL_DIR = Path(os.getenv("MODEL_DIR", str(DEFAULT_MODEL_DIR))).resolve()
+
+
+def load_model(model_dir: Path = MODEL_DIR):
     """懒加载模型（首次请求时加载）"""
     global _pipeline, _model_meta
     if _pipeline is not None:
         return _pipeline
 
-    model_path = Path(model_dir) / "model.pkl"
-    meta_path  = Path(model_dir) / "model_meta.json"
+    model_path = model_dir / "model.pkl"
+    meta_path  = model_dir / "model_meta.json"
 
     if not model_path.exists():
         raise FileNotFoundError(
-            f"模型文件不存在: {model_path}。请先运行 python main.py 训练模型。"
+            f"模型文件不存在: {model_path}\n"
+            f"项目根目录: {PROJECT_ROOT}\n"
+            f"请先运行 python main.py 训练模型，或通过 MODEL_DIR 环境变量指定正确路径。"
         )
 
     with open(model_path, "rb") as f:
@@ -59,6 +79,7 @@ def load_model(model_dir: str = "models"):
             _model_meta = json.load(f)
 
     logger.info(f"模型加载成功: {_model_meta.get('model_name', 'unknown')}")
+    logger.info(f"模型路径: {model_path}")
     return _pipeline
 
 

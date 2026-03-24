@@ -123,6 +123,8 @@ def evaluate_model(
 
     # ── 特征重要性（使用 Permutation Importance）────
     try:
+        from src.features.engineering import get_feature_names
+        
         feature_eng_step = pipeline.named_steps["feature_engineering"]
         X_transformed = feature_eng_step.transform(X_test)
         classifier = pipeline.named_steps["classifier"]
@@ -131,7 +133,19 @@ def evaluate_model(
             classifier, X_transformed, y_test,
             n_repeats=10, random_state=42, scoring="roc_auc"
         )
+        
+        """
+        修复说明（问题4）：
+        - 原问题根因：特征名硬编码为 "Feature {i}"，未关联真实特征名称；
+          未对特征重要性结果按索引匹配真实特征名
+        - 修复方案：1) 使用 get_feature_names 获取真实特征名称列表，
+                   2) 创建 DataFrame 时绑定特征名并排序
+        - 验证要求：特征重要性图显示有意义的特征名称（如 sex_female, pclass 等）
+        """
+        feature_names = get_feature_names(feature_eng_step, X_test.head())
+        
         importance_df = pd.DataFrame({
+            "feature": feature_names,
             "importance_mean": perm.importances_mean,
             "importance_std":  perm.importances_std,
         }).sort_values("importance_mean", ascending=False).head(10)
@@ -145,7 +159,7 @@ def evaluate_model(
             color=colors, alpha=0.8
         )
         ax2.set_yticks(range(len(importance_df)))
-        ax2.set_yticklabels([f"Feature {i}" for i in importance_df.index])
+        ax2.set_yticklabels(importance_df["feature"].tolist())  # 显示真实特征名
         ax2.set_xlabel("Permutation Importance (ROC-AUC)")
         ax2.set_title("Top 10 Feature Importances")
         ax2.axvline(0, color="black", linewidth=0.8)

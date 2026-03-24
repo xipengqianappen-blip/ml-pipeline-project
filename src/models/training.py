@@ -112,9 +112,30 @@ def cross_validate_all(
 
 
 def select_best_model(cv_results: dict, metric: str = "roc_auc_mean") -> str:
-    """按指定指标选择最佳模型"""
-    best = max(cv_results, key=lambda k: cv_results[k][metric])
-    logger.info(f"最佳模型: {best}（{metric}={cv_results[best][metric]:.4f}）")
+    """
+    按指定指标选择最佳模型
+    
+    修复说明（问题1）：
+    - 原问题根因：当所有CV分数为NaN时，max函数会静默选择一个模型，未做有效性校验
+    - 修复方案：1) 过滤无效（非数值型校验，仅在有效模型中择优
+    - 验证要求：当所有模型分数为NaN时抛出明确错误，而非静默选错
+    """
+    import numpy as np
+    
+    valid_results = {}
+    for model_name, scores in cv_results.items():
+        score_value = scores.get(metric)
+        if score_value is not None and not np.isnan(score_value):
+            valid_results[model_name] = score_value
+    
+    if not valid_results:
+        raise ValueError(
+            f"没有可用的有效模型分数。所有模型的 {metric} 均为 NaN。"
+            f"可用模型: {list(cv_results.keys())}"
+        )
+    
+    best = max(valid_results, key=lambda k: valid_results[k])
+    logger.info(f"最佳模型: {best}（{metric}={valid_results[best]:.4f}）")
     return best
 
 
