@@ -39,27 +39,75 @@ def fix_dtypes(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+from sklearn.base import BaseEstimator, TransformerMixin
+
+
+class MissingValuesHandler(BaseEstimator, TransformerMixin):
+    """
+    缺失值处理器（符合 sklearn Transformer 规范，可嵌入 Pipeline）
+    
+    修复说明（问题3）：
+    - 原问题根因：原函数 handle_missing_values() 每次调用都重新计算中位数/众数，
+      未持久化训练集统计量，导致交叉验证或预测时可能使用测试集统计量（数据泄露风险）
+    - 修复方案：改造为 Transformer 类，fit 时保存训练集统计量，transform 时复用
+    - 验证要求：fit 后统计量固定，transform 时不再重新计算；支持独立训练/预测场景
+    """
+
+    def __init__(self):
+        self.median_vals_ = {}  # fit 时计算的训练集中位数
+        self.mode_vals_ = {}    # fit 时计算的训练集众数
+        self.fitted_ = False
+
+    def fit(self, X: pd.DataFrame, y=None):
+        """在训练集上计算并保存中位数/众数（仅执行一次）"""
+        self.num_cols_ = X.select_dtypes(include=[np.number]).columns.tolist()
+        self.cat_cols_ = X.select_dtypes(include=["object"]).columns.tolist()
+
+        for col in self.num_cols_:
+            if X[col].isnull().any():
+                self.median_vals_[col] = X[col].median()
+                logger.info(f"  数值列 [{col}] 训练集中位数: {self.median_vals_[col]:.2f}")
+
+        for col in self.cat_cols_:
+            if X[col].isnull().any():
+                self.mode_vals_[col] = X[col].mode()[0]
+                logger.info(f"  类别列 [{col}] 训练集众数: '{self.mode_vals_[col]}'")
+
+        self.fitted_ = True
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        """使用训练集统计量填充缺失值（可重复调用，统计量固定）"""
+        if not self.fitted_:
+            raise ValueError("MissingValuesHandler 未 fit！请先调用 fit()")
+
+        X = X.copy()
+        before = X.isnull().sum().sum()
+
+        # 用训练集保存的中位数填充
+        for col, median_val in self.median_vals_.items():
+            if col in X.columns and X[col].isnull().any():
+                X[col] = X[col].fillna(median_val)
+
+        # 用训练集保存的众数填充
+        for col, mode_val in self.mode_vals_.items():
+            if col in X.columns and X[col].isnull().any():
+                X[col] = X[col].fillna(mode_val)
+
+        after = X.isnull().sum().sum()
+        if before > 0:
+            logger.info(f"缺失值处理（复用训练集统计量）: {before} → {after}")
+        return X
+
+
 def handle_missing_values(df: pd.DataFrame) -> pd.DataFrame:
-    """处理缺失值 (数值用中位数，类别用众数)"""
-    before = df.isnull().sum().sum()
-    num_cols = df.select_dtypes(include=[np.number]).columns.tolist()
-    cat_cols = df.select_dtypes(include=["object"]).columns.tolist()
-
-    for col in num_cols:
-        if df[col].isnull().any():
-            median_val = df[col].median()
-            df[col] = df[col].fillna(median_val)
-            logger.info(f"  数值列 [{col}] 缺失值 → 中位数 {median_val:.2f}")
-
-    for col in cat_cols:
-        if df[col].isnull().any():
-            mode_val = df[col].mode()[0]
-            df[col] = df[col].fillna(mode_val)
-            logger.info(f"  类别列 [{col}] 缺失值 → 众数 '{mode_val}'")
-
-    after = df.isnull().sum().sum()
-    logger.info(f"缺失值处理: {before} → {after}")
-    return df
+    """
+    处理缺失值（兼容旧接口，独立调用场景使用）
+    
+    注：新代码建议使用 MissingValuesHandler 类以支持训练/预测分离场景
+    """
+    handler = MissingValuesHandler()
+    return handler.fit_transform(df)
 
 
 def remove_duplicates(df: pd.DataFrame) -> pd.DataFrame:
