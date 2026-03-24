@@ -123,6 +123,8 @@ def evaluate_model(
 
     # ── 特征重要性（使用 Permutation Importance）────
     try:
+        from src.features.engineering import get_feature_names
+
         feature_eng_step = pipeline.named_steps["feature_engineering"]
         X_transformed = feature_eng_step.transform(X_test)
         classifier = pipeline.named_steps["classifier"]
@@ -131,7 +133,15 @@ def evaluate_model(
             classifier, X_transformed, y_test,
             n_repeats=10, random_state=42, scoring="roc_auc"
         )
+
+        # 修复说明:
+        # - 原问题: 特征重要性图使用 "Feature {i}" 作为标签，无法识别实际特征
+        # - 修复方案: 调用 get_feature_names() 获取真实的特征名，与 importance 索引对应
+        # - 验证要求: 特征重要性图显示真实的特征名（如 "age", "sex_male" 等）
+        feature_names = get_feature_names(feature_eng_step, X_test)
+
         importance_df = pd.DataFrame({
+            "feature": [feature_names[i] for i in range(len(perm.importances_mean))],
             "importance_mean": perm.importances_mean,
             "importance_std":  perm.importances_std,
         }).sort_values("importance_mean", ascending=False).head(10)
@@ -145,10 +155,12 @@ def evaluate_model(
             color=colors, alpha=0.8
         )
         ax2.set_yticks(range(len(importance_df)))
-        ax2.set_yticklabels([f"Feature {i}" for i in importance_df.index])
+        # 修复: 使用真实的特征名而非 "Feature {i}"
+        ax2.set_yticklabels(importance_df["feature"].tolist())
         ax2.set_xlabel("Permutation Importance (ROC-AUC)")
         ax2.set_title("Top 10 Feature Importances")
         ax2.axvline(0, color="black", linewidth=0.8)
+        ax2.invert_yaxis()  # 让最重要的特征显示在顶部
         plt.tight_layout()
         fi_path = Path(output_dir) / "feature_importance.png"
         plt.savefig(fi_path, dpi=150, bbox_inches="tight")
